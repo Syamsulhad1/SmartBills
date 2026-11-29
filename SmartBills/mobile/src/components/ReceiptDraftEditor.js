@@ -26,7 +26,8 @@ export const ReceiptDraftEditor = ({
     token,
     transaction,
     receiptImage,
-    onSave
+    onSave,
+    onClearReceipt
 }) => {
     const [values, setValues] = useState(() => getInitialValues(transaction));
     const [categories, setCategories] = useState([]);
@@ -36,6 +37,7 @@ export const ReceiptDraftEditor = ({
     const [saveError, setSaveError] = useState("");
     const [saveStatus, setSaveStatus] = useState("idle");
     const [savedTransactionId, setSavedTransactionId] = useState(null);
+    const [savedWithReceipt, setSavedWithReceipt] = useState(false);
 
     useEffect(() => {
         let active = true;
@@ -68,7 +70,7 @@ export const ReceiptDraftEditor = ({
     };
 
     const saveTransaction = async () => {
-        if (saveStatus === "saving" || saveStatus === "success") return;
+        if (saveStatus === "saving") return;
         const amount = values.amount.trim();
         if (!["INCOME", "EXPENSE"].includes(values.type)) {
             setFormError("Pilih jenis transaksi.");
@@ -122,7 +124,12 @@ export const ReceiptDraftEditor = ({
         try {
             const result = await onSave(transaction, receiptImage);
             setSavedTransactionId(result.transaction_id);
+            setSavedWithReceipt(Boolean(receiptImage));
             setSaveStatus("success");
+            // Formulir langsung dikosongkan supaya transaksi berikutnya tidak
+            // memakai data lama, dan supaya kesalahan isi tidak ikut tersimpan lagi.
+            setValues(getInitialValues());
+            onClearReceipt?.();
         } catch (error) {
             setSaveError(error.message || "Transaksi gagal disimpan.");
             setSaveStatus("error");
@@ -275,40 +282,42 @@ export const ReceiptDraftEditor = ({
             {!!saveError && (
                 <Text accessibilityRole="alert" style={styles.error}>{saveError}</Text>
             )}
-            {saveStatus === "success" ? (
+            {saveStatus === "success" && (
                 <View accessibilityRole="alert" style={styles.successBox}>
                     <Text style={styles.successTitle}>Transaksi berhasil disimpan</Text>
                     <Text style={styles.successText}>
-                        {receiptImage
+                        {savedWithReceipt
                             ? "Bukti struk ikut tersimpan. "
                             : ""}
                         ID transaksi: {savedTransactionId}
                     </Text>
+                    <Text style={styles.successHint}>
+                        Formulir sudah dikosongkan. Isi lagi untuk transaksi berikutnya.
+                    </Text>
                 </View>
-            ) : (
-                <Pressable
-                    accessibilityRole="button"
-                    disabled={saveStatus === "saving" || categoriesLoading}
-                    onPress={saveTransaction}
-                    style={[
-                        styles.saveButton,
-                        (saveStatus === "saving" || categoriesLoading) && styles.disabled
-                    ]}
-                >
-                    {saveStatus === "saving"
-                        ? (
-                            <View style={styles.saving}>
-                                <ActivityIndicator color="#FFFFFF" />
-                                <Text style={styles.saveText}>Menyimpan transaksi...</Text>
-                            </View>
-                        )
-                        : (
-                            <Text style={styles.saveText}>
-                                {transaction ? "Simpan transaksi" : "Simpan transaksi manual"}
-                            </Text>
-                        )}
-                </Pressable>
             )}
+            <Pressable
+                accessibilityRole="button"
+                disabled={saveStatus === "saving" || categoriesLoading}
+                onPress={saveTransaction}
+                style={[
+                    styles.saveButton,
+                    (saveStatus === "saving" || categoriesLoading) && styles.disabled
+                ]}
+            >
+                {saveStatus === "saving"
+                    ? (
+                        <View style={styles.saving}>
+                            <ActivityIndicator color="#FFFFFF" />
+                            <Text style={styles.saveText}>Menyimpan transaksi...</Text>
+                        </View>
+                    )
+                    : (
+                        <Text style={styles.saveText}>
+                            {transaction ? "Simpan transaksi" : "Simpan transaksi manual"}
+                        </Text>
+                    )}
+            </Pressable>
         </View>
     );
 };
@@ -384,5 +393,6 @@ const styles = StyleSheet.create({
         marginTop: 14
     },
     successTitle: { color: "#0D6B50", fontWeight: "700", fontSize: 13 },
-    successText: { color: "#33443B", fontSize: 12, marginTop: 5 }
+    successText: { color: "#33443B", fontSize: 12, marginTop: 5 },
+    successHint: { color: "#68776F", fontSize: 11, marginTop: 5, lineHeight: 16 }
 });

@@ -197,6 +197,14 @@ export const createApi = ({
             "/transactions?limit=50&offset=0",
             { token }
         ),
+        transactionDetails: (token, transactionId) => request(
+            `/transactions/${encodeURIComponent(transactionId)}`,
+            { token }
+        ),
+        updateTransaction: (token, transactionId, transaction) => request(
+            `/transactions/${encodeURIComponent(transactionId)}`,
+            { token, method: "PUT", body: transaction }
+        ),
         receiptImageSource: (token, transactionId) => ({
             uri: `${apiBaseUrl}/transactions/${encodeURIComponent(transactionId)}/receipt`,
             headers: { Authorization: `Bearer ${token}` }

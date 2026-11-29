@@ -9,13 +9,22 @@ import {
     Text,
     View
 } from "react-native";
-import Svg, { Circle, Line as SvgLine, Path, Text as SvgText } from "react-native-svg";
+import Svg, {
+    Circle,
+    ClipPath,
+    G,
+    Line as SvgLine,
+    Path,
+    Rect,
+    Text as SvgText
+} from "react-native-svg";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { InitialBalanceForm } from "../components/InitialBalanceForm";
 import { Screen } from "../components/Screen";
 import { buildCategoryDistribution } from "../utils/categoryDistribution";
 import { getCurrentPeriodSummaries } from "../utils/currentPeriodSummary";
+import { buildTrendChart } from "../utils/trendChart";
 
 const periods = [
     { key: "daily", label: "7 hari" },
@@ -107,24 +116,21 @@ const CurrentPeriodSummary = ({ title, summary }) => (
 );
 
 const TrendChart = ({ trend, period }) => {
-    const maxAmount = Math.max(
-        1,
-        ...trend.flatMap((item) => [Number(item.income), Number(item.expense)])
-    );
-    const chartWidth = 320;
-    const chartHeight = 190;
-    const padding = { top: 12, right: 10, bottom: 27, left: 10 };
-    const plotWidth = chartWidth - padding.left - padding.right;
-    const plotHeight = chartHeight - padding.top - padding.bottom;
-    const toPoints = (field) => trend.map((item, index) => ({
-        x: trend.length === 1
-            ? chartWidth / 2
-            : padding.left + index * plotWidth / (trend.length - 1),
-        y: padding.top
-            + (1 - Number(item[field]) / maxAmount) * plotHeight
-    }));
-    const incomePoints = toPoints("income");
-    const expensePoints = toPoints("expense");
+    const [chartWidth, setChartWidth] = useState(0);
+    const chartHeight = 205;
+    const geometry = buildTrendChart({
+        trend,
+        width: chartWidth,
+        height: chartHeight
+    });
+    const hasChart = trend.length > 0 && chartWidth > 0;
+
+    const measureChart = (event) => {
+        const width = event.nativeEvent.layout.width;
+        setChartWidth((current) => (
+            Math.abs(current - width) < 0.5 ? current : width
+        ));
+    };
 
     return (
         <View style={styles.card}>
@@ -132,73 +138,103 @@ const TrendChart = ({ trend, period }) => {
             {trend.length === 0
                 ? <Text style={styles.emptyText}>Belum ada data pada periode ini.</Text>
                 : (
-                    <Svg
-                        accessibilityLabel="Grafik kurva pemasukan dan pengeluaran berdasarkan periode"
-                        height={chartHeight}
-                        viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-                        width="100%"
-                    >
-                        {[0, 0.5, 1].map((fraction) => {
-                            const y = padding.top + fraction * plotHeight;
-                            return (
-                                <SvgLine
-                                    key={fraction}
-                                    x1={padding.left}
-                                    x2={chartWidth - padding.right}
-                                    y1={y}
-                                    y2={y}
-                                    stroke="#E8EEE9"
-                                    strokeWidth="1"
-                                />
-                            );
-                        })}
-                        {trend.map((item, index) => (
-                            <SvgText
-                                key={item.bucket_start}
-                                fill="#68776F"
-                                fontSize="9"
-                                textAnchor="middle"
-                                x={incomePoints[index].x}
-                                y={chartHeight - 5}
-                            >
-                                {formatBucket(item.bucket_start, period)}
-                            </SvgText>
-                        ))}
-                        <Path
-                            d={buildCurvePath(incomePoints)}
-                            fill="none"
-                            stroke="#19A875"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth="3"
-                        />
-                        <Path
-                            d={buildCurvePath(expensePoints)}
-                            fill="none"
-                            stroke="#F08B72"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth="3"
-                        />
-                        {incomePoints.map((point, index) => (
-                            <Circle
-                                key={`income-${trend[index].bucket_start}`}
-                                cx={point.x}
-                                cy={point.y}
-                                fill="#19A875"
-                                r="3.5"
-                            />
-                        ))}
-                        {expensePoints.map((point, index) => (
-                            <Circle
-                                key={`expense-${trend[index].bucket_start}`}
-                                cx={point.x}
-                                cy={point.y}
-                                fill="#F08B72"
-                                r="3.5"
-                            />
-                        ))}
-                    </Svg>
+                    <View style={styles.chartArea} onLayout={measureChart}>
+                        {hasChart && (
+                            <>
+                                <Svg
+                                    accessibilityLabel="Grafik kurva pemasukan dan pengeluaran berdasarkan periode"
+                                    height={chartHeight}
+                                    viewBox={`0 0 ${geometry.width} ${chartHeight}`}
+                                    width={geometry.width}
+                                >
+                                    <ClipPath id="trend-plot-clip">
+                                        <Rect
+                                            height={geometry.plotHeight + 8}
+                                            width={geometry.width}
+                                            x="0"
+                                            y={geometry.padding.top - 4}
+                                        />
+                                    </ClipPath>
+                                    {geometry.gridLines.map((line) => (
+                                        <SvgLine
+                                            key={line.fraction}
+                                            x1={geometry.padding.left}
+                                            x2={geometry.width - geometry.padding.right}
+                                            y1={line.y}
+                                            y2={line.y}
+                                            stroke={line.fraction === 1
+                                                ? "#DCE6E0"
+                                                : "#EEF2EF"}
+                                            strokeDasharray={line.fraction === 1
+                                                ? undefined
+                                                : "4 5"}
+                                            strokeWidth="1"
+                                        />
+                                    ))}
+                                    <SvgText
+                                        fill="#829087"
+                                        fontSize="9"
+                                        textAnchor="start"
+                                        x={geometry.padding.left}
+                                        y={geometry.padding.top - 8}
+                                    >
+                                        {geometry.maxLabel}
+                                    </SvgText>
+                                    <G clipPath="url(#trend-plot-clip)">
+                                        <Path
+                                            d={buildCurvePath(geometry.income)}
+                                            fill="none"
+                                            stroke="#19A875"
+                                            strokeLinecap="round"
+                                            strokeLinejoin="round"
+                                            strokeWidth="3"
+                                        />
+                                        <Path
+                                            d={buildCurvePath(geometry.expense)}
+                                            fill="none"
+                                            stroke="#F08B72"
+                                            strokeLinecap="round"
+                                            strokeLinejoin="round"
+                                            strokeWidth="3"
+                                        />
+                                        {geometry.income.map((point, index) => (
+                                            <Circle
+                                                key={`income-${trend[index].bucket_start}`}
+                                                cx={point.x}
+                                                cy={point.y}
+                                                fill="#19A875"
+                                                r="3.5"
+                                            />
+                                        ))}
+                                        {geometry.expense.map((point, index) => (
+                                            <Circle
+                                                key={`expense-${trend[index].bucket_start}`}
+                                                cx={point.x}
+                                                cy={point.y}
+                                                fill="#F08B72"
+                                                r="3.5"
+                                            />
+                                        ))}
+                                    </G>
+                                    {geometry.labels.map((label) => (
+                                        <SvgText
+                                            key={label.text}
+                                            fill="#68776F"
+                                            fontSize="9"
+                                            textAnchor={label.anchor}
+                                            x={label.x}
+                                            y={chartHeight - 6}
+                                        >
+                                            {formatBucket(label.text, period)}
+                                        </SvgText>
+                                    ))}
+                                </Svg>
+                                <Text style={styles.chartHint}>
+                                    Skala mengikuti nilai transaksi terbesar pada periode ini.
+                                </Text>
+                            </>
+                        )}
+                    </View>
                 )}
             <View style={styles.legend}>
                 <Text style={styles.legendIncome}>● Pemasukan</Text>
@@ -541,6 +577,8 @@ const styles = StyleSheet.create({
         backgroundColor: "#EEF1EF",
         marginVertical: 13
     },
+    chartArea: { width: "100%" },
+    chartHint: { color: "#91A098", fontSize: 10, marginTop: 2 },
     legend: { flexDirection: "row", gap: 16, marginTop: 5 },
     legendIncome: { color: "#0D6B50", fontSize: 11 },
     legendExpense: { color: "#B85B45", fontSize: 11 },

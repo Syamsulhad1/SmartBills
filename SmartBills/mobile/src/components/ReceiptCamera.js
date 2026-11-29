@@ -35,6 +35,7 @@ export const ReceiptCamera = ({ token, onTransactionSaved }) => {
     const [manualMode, setManualMode] = useState(false);
     const [error, setError] = useState("");
     const [aiError, setAiError] = useState("");
+    const [savedMessage, setSavedMessage] = useState("");
 
     const useImage = (asset) => {
         const mimeType = getImageMimeType(asset);
@@ -56,12 +57,42 @@ export const ReceiptCamera = ({ token, onTransactionSaved }) => {
         setAiStatus("idle");
         setAiError("");
         setError("");
+        setSavedMessage("");
         setStatus("ready");
+    };
+
+    // Membuang foto yang salah tanpa meninggalkan draft OCR lama.
+    const clearPhoto = () => {
+        setImage(null);
+        setRecognition("");
+        setDraft(null);
+        setAiStatus("idle");
+        setAiError("");
+        setError("");
+        setSavedMessage("");
+        setStatus("idle");
+    };
+
+    const resetFlow = () => {
+        clearPhoto();
+        setManualMode(false);
+    };
+
+    const handleSave = async (transaction, receiptImage) => {
+        const result = await onTransactionSaved(transaction, receiptImage);
+        setSavedMessage(
+            `Transaksi #${result.transaction_id} berhasil disimpan. `
+            + "Scan struk berikutnya atau isi transaksi manual."
+        );
+        // Reset setelah status sukses sempat ditampilkan oleh formulir.
+        setTimeout(resetFlow, 0);
+        return result;
     };
 
     const takePhoto = async () => {
         setError("");
         setRecognition("");
+        setSavedMessage("");
         setStatus("opening-camera");
 
         try {
@@ -92,6 +123,7 @@ export const ReceiptCamera = ({ token, onTransactionSaved }) => {
     const chooseFromGallery = async () => {
         setError("");
         setRecognition("");
+        setSavedMessage("");
         setStatus("opening-gallery");
 
         try {
@@ -161,13 +193,53 @@ export const ReceiptCamera = ({ token, onTransactionSaved }) => {
                 melanjutkan.
             </Text>
 
+            {!!savedMessage && (
+                <View accessibilityRole="alert" style={styles.savedBox}>
+                    <Text style={styles.savedText}>{savedMessage}</Text>
+                </View>
+            )}
+
             {image && (
-                <Image
-                    accessibilityLabel="Pratinjau foto struk"
-                    resizeMode="cover"
-                    source={{ uri: image.uri }}
-                    style={styles.preview}
-                />
+                <>
+                    <Image
+                        accessibilityLabel="Pratinjau foto struk"
+                        resizeMode="cover"
+                        source={{ uri: image.uri }}
+                        style={styles.preview}
+                    />
+                    <View style={styles.previewActions}>
+                        <Pressable
+                            accessibilityRole="button"
+                            accessibilityHint="Membuka kamera untuk memotret ulang struk"
+                            disabled={busy}
+                            onPress={takePhoto}
+                            style={[styles.smallButton, styles.smallPrimary, busy && styles.disabled]}
+                        >
+                            <Text style={styles.smallPrimaryText}>Ambil ulang foto</Text>
+                        </Pressable>
+                        <Pressable
+                            accessibilityRole="button"
+                            disabled={busy}
+                            onPress={chooseFromGallery}
+                            style={[styles.smallButton, busy && styles.disabled]}
+                        >
+                            <Text style={styles.smallButtonText}>Ganti dari galeri</Text>
+                        </Pressable>
+                        <Pressable
+                            accessibilityRole="button"
+                            accessibilityHint="Menghapus foto yang dipilih"
+                            disabled={busy}
+                            onPress={clearPhoto}
+                            style={[styles.smallButton, styles.smallDanger, busy && styles.disabled]}
+                        >
+                            <Text style={styles.smallDangerText}>Hapus foto</Text>
+                        </Pressable>
+                    </View>
+                    <Text style={styles.previewHint}>
+                        Foto salah, terpotong, atau buram? Tekan "Ambil ulang foto"
+                        atau "Ganti dari galeri" sebelum menyimpan transaksi.
+                    </Text>
+                </>
             )}
 
             {(status === "opening-camera" || status === "opening-gallery") && (
@@ -260,7 +332,8 @@ export const ReceiptCamera = ({ token, onTransactionSaved }) => {
                     token={token}
                     transaction={aiStatus === "complete" ? draft?.transaction : undefined}
                     receiptImage={image}
-                    onSave={onTransactionSaved}
+                    onSave={handleSave}
+                    onClearReceipt={() => setImage(null)}
                 />
             )}
 
@@ -304,26 +377,26 @@ export const ReceiptCamera = ({ token, onTransactionSaved }) => {
                             </Text>}
                     </Pressable>
                 )}
-                <View style={styles.sourceActions}>
-                    <Pressable
-                        accessibilityRole="button"
-                        disabled={busy}
-                        onPress={takePhoto}
-                        style={[styles.button, styles.secondaryButton, busy && styles.disabled]}
-                    >
-                        <Text style={styles.secondaryText}>
-                            {image ? "Ambil ulang foto" : "Ambil foto"}
-                        </Text>
-                    </Pressable>
-                    <Pressable
-                        accessibilityRole="button"
-                        disabled={busy}
-                        onPress={chooseFromGallery}
-                        style={[styles.button, styles.secondaryButton, busy && styles.disabled]}
-                    >
-                        <Text style={styles.secondaryText}>Pilih dari galeri</Text>
-                    </Pressable>
-                </View>
+                {!image && (
+                    <View style={styles.sourceActions}>
+                        <Pressable
+                            accessibilityRole="button"
+                            disabled={busy}
+                            onPress={takePhoto}
+                            style={[styles.button, styles.secondaryButton, busy && styles.disabled]}
+                        >
+                            <Text style={styles.secondaryText}>Ambil foto</Text>
+                        </Pressable>
+                        <Pressable
+                            accessibilityRole="button"
+                            disabled={busy}
+                            onPress={chooseFromGallery}
+                            style={[styles.button, styles.secondaryButton, busy && styles.disabled]}
+                        >
+                            <Text style={styles.secondaryText}>Pilih dari galeri</Text>
+                        </Pressable>
+                    </View>
+                )}
                 {!manualMode && aiStatus !== "complete" && (
                     <Pressable
                         accessibilityRole="button"
@@ -352,6 +425,34 @@ const styles = StyleSheet.create({
         backgroundColor: "#EEF1EF",
         marginTop: 14
     },
+    previewActions: { flexDirection: "row", gap: 7, marginTop: 9 },
+    smallButton: {
+        flex: 1,
+        minHeight: 38,
+        borderRadius: 9,
+        backgroundColor: "#E8EEE9",
+        alignItems: "center",
+        justifyContent: "center",
+        paddingHorizontal: 8
+    },
+    smallButtonText: { color: "#0D6B50", fontSize: 11, fontWeight: "700" },
+    smallPrimary: { backgroundColor: "#0D6B50" },
+    smallPrimaryText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
+    smallDanger: { backgroundColor: "#FEF3F2", flex: 0.8 },
+    smallDangerText: { color: "#B42318", fontSize: 11, fontWeight: "700" },
+    previewHint: {
+        color: "#68776F",
+        fontSize: 11,
+        lineHeight: 16,
+        marginTop: 7
+    },
+    savedBox: {
+        backgroundColor: "#E6F4ED",
+        borderRadius: 10,
+        padding: 11,
+        marginTop: 12
+    },
+    savedText: { color: "#0D6B50", fontSize: 12, fontWeight: "600", lineHeight: 17 },
     progress: {
         flexDirection: "row",
         alignItems: "center",

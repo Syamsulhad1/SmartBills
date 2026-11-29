@@ -30,8 +30,11 @@ router.put("/expense/:transactionId", uploadReceipt, updateExpenseTransaction);
 router.get("/:transactionId/receipt", getTransactionReceipt);
 router.get("/:transactionId", getTransactionDetails);
 
-// Update transaksi berdasarkan ID.
-router.put("/:transactionId", uploadReceipt, updateTransaction);
+// Update transaksi berdasarkan ID. Handler dibungkus agar parameter ketiga
+// Express (next) tidak terbaca sebagai expectedType.
+router.put("/:transactionId", uploadReceipt, (req, res) => (
+    updateTransaction(req, res)
+));
 
 // Delete transaksi berdasarkan ID.
 router.delete("/:transactionId", deleteTransactionHandler);

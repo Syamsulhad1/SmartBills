@@ -8,6 +8,7 @@ import {
     ScrollView,
     StyleSheet,
     Text,
+    TextInput,
     View
 } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
@@ -37,6 +38,12 @@ export const HistoryScreen = () => {
     const [receiptError, setReceiptError] = useState("");
     const [receiptImageUri, setReceiptImageUri] = useState(null);
     const [receiptAttempt, setReceiptAttempt] = useState(0);
+    const [editedTransaction, setEditedTransaction] = useState(null);
+    const [editValues, setEditValues] = useState(null);
+    const [editCategories, setEditCategories] = useState([]);
+    const [editLoading, setEditLoading] = useState(false);
+    const [editSaving, setEditSaving] = useState(false);
+    const [editError, setEditError] = useState("");
     const requestSequence = useRef(0);
 
     const loadTransactions = useCallback(async (isRefresh = false) => {
@@ -94,6 +101,97 @@ export const HistoryScreen = () => {
     const retryReceipt = () => {
         setReceiptAttempt((attempt) => attempt + 1);
         if (selectedReceipt) loadReceipt(selectedReceipt);
+    };
+
+    const openEdit = async (transaction) => {
+        setEditedTransaction(transaction);
+        setEditValues(null);
+        setEditCategories([]);
+        setEditError("");
+        setEditLoading(true);
+        try {
+            const details = await api.transactionDetails(
+                session.token,
+                transaction.transaction_id
+            );
+            setEditedTransaction({ ...details, items: details.items || [] });
+            setEditValues({
+                type: details.type,
+                amount: String(details.amount),
+                merchantName: details.merchant_name || "",
+                notes: details.notes || "",
+                transactionDate: String(details.transaction_date).slice(0, 10),
+                categoryId: details.category_id
+                    ? String(details.category_id)
+                    : ""
+            });
+            const result = await api.categories(session.token, details.type);
+            setEditCategories(result.categories || []);
+        } catch (loadError) {
+            setEditError(
+                loadError.message || "Data transaksi gagal dimuat untuk dikoreksi."
+            );
+        } finally {
+            setEditLoading(false);
+        }
+    };
+
+    const closeEdit = () => {
+        setEditedTransaction(null);
+        setEditValues(null);
+        setEditCategories([]);
+        setEditError("");
+        setEditLoading(false);
+        setEditSaving(false);
+    };
+
+    const updateEditValue = (field, value) => {
+        setEditValues((current) => ({ ...current, [field]: value }));
+        setEditError("");
+    };
+
+    const saveEdit = async () => {
+        if (!editValues || editSaving) return;
+        const amount = editValues.amount.trim();
+
+        if (!/^\d{1,13}(?:\.\d{1,2})?$/.test(amount) || Number(amount) <= 0) {
+            setEditError("Nominal wajib lebih dari 0 dan maksimal 2 angka desimal.");
+            return;
+        }
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(editValues.transactionDate)) {
+            setEditError("Tanggal harus memakai format YYYY-MM-DD.");
+            return;
+        }
+
+        setEditSaving(true);
+        setEditError("");
+        try {
+            const updated = await api.updateTransaction(
+                session.token,
+                editedTransaction.transaction_id,
+                {
+                    type: editValues.type,
+                    amount,
+                    merchantName: editValues.merchantName.trim() || null,
+                    notes: editValues.notes.trim() || null,
+                    transactionDate: editValues.transactionDate,
+                    categoryId: editValues.categoryId
+                        ? Number(editValues.categoryId)
+                        : null,
+                    // Rincian barang dari struk dipertahankan saat koreksi.
+                    items: editedTransaction.items || []
+                }
+            );
+            setTransactions((current) => current.map((item) => (
+                item.transaction_id === updated.transaction_id
+                    ? { ...item, ...updated }
+                    : item
+            )));
+            closeEdit();
+        } catch (saveError) {
+            setEditError(saveError.message || "Koreksi transaksi gagal disimpan.");
+            setEditSaving(false);
+        }
     };
 
     useFocusEffect(useCallback(() => {
@@ -163,18 +261,30 @@ export const HistoryScreen = () => {
                                             <Text style={styles.type}>
                                                 {isIncome ? "Pemasukan" : "Pengeluaran"}
                                             </Text>
-                                            {item.receipt_url && (
+                                            <View style={styles.cardActions}>
                                                 <Pressable
                                                     accessibilityRole="button"
-                                                    accessibilityLabel="Lihat bukti transaksi"
-                                                    onPress={() => openReceipt(item)}
-                                                    style={styles.receiptButton}
+                                                    accessibilityLabel="Koreksi transaksi"
+                                                    onPress={() => openEdit(item)}
+                                                    style={styles.editButton}
                                                 >
-                                                    <Text style={styles.receiptButtonText}>
-                                                        Lihat bukti
+                                                    <Text style={styles.editButtonText}>
+                                                        Koreksi
                                                     </Text>
                                                 </Pressable>
-                                            )}
+                                                {item.receipt_url && (
+                                                    <Pressable
+                                                        accessibilityRole="button"
+                                                        accessibilityLabel="Lihat bukti transaksi"
+                                                        onPress={() => openReceipt(item)}
+                                                        style={styles.receiptButton}
+                                                    >
+                                                        <Text style={styles.receiptButtonText}>
+                                                            Lihat bukti
+                                                        </Text>
+                                                    </Pressable>
+                                                )}
+                                            </View>
                                         </View>
                                     </View>
                                 );
@@ -247,6 +357,182 @@ export const HistoryScreen = () => {
                                     />
                                 )}
                         </View>
+                    </View>
+                </View>
+            </Modal>
+            <Modal
+                visible={Boolean(editedTransaction)}
+                transparent
+                animationType="slide"
+                statusBarTranslucent
+                onRequestClose={closeEdit}
+            >
+                <View style={styles.editBackdrop}>
+                    <View style={styles.editModal}>
+                        <View style={styles.editHeader}>
+                            <View style={styles.editHeading}>
+                                <Text style={styles.editTitle}>Koreksi transaksi</Text>
+                                <Text style={styles.editSubtitle}>
+                                    Perbaiki data yang salah, lalu simpan.
+                                </Text>
+                            </View>
+                            <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel="Tutup koreksi transaksi"
+                                onPress={closeEdit}
+                                style={styles.closeReceiptButton}
+                            >
+                                <Text style={styles.closeReceiptText}>Tutup</Text>
+                            </Pressable>
+                        </View>
+                        {editLoading
+                            ? (
+                                <View style={styles.state}>
+                                    <ActivityIndicator size="large" color="#0D6B50" />
+                                    <Text style={styles.stateText}>
+                                        Memuat data transaksi...
+                                    </Text>
+                                </View>
+                            )
+                            : editValues && (
+                                <ScrollView
+                                    keyboardShouldPersistTaps="handled"
+                                    contentContainerStyle={styles.editForm}
+                                >
+                                    <Text style={styles.editType}>
+                                        Jenis: {editValues.type === "INCOME"
+                                            ? "Pemasukan"
+                                            : "Pengeluaran"}
+                                    </Text>
+                                    <Text style={styles.editLabel}>Nominal (Rupiah)</Text>
+                                    <TextInput
+                                        accessibilityLabel="Nominal transaksi"
+                                        keyboardType="decimal-pad"
+                                        onChangeText={(value) => updateEditValue("amount", value)}
+                                        placeholderTextColor="#91A098"
+                                        style={styles.editInput}
+                                        value={editValues.amount}
+                                    />
+                                    <Text style={styles.editLabel}>
+                                        {editValues.type === "INCOME"
+                                            ? "Sumber pemasukan"
+                                            : "Nama toko / merchant"}
+                                    </Text>
+                                    <TextInput
+                                        accessibilityLabel="Nama toko atau sumber"
+                                        maxLength={100}
+                                        onChangeText={(value) => updateEditValue("merchantName", value)}
+                                        placeholderTextColor="#91A098"
+                                        style={styles.editInput}
+                                        value={editValues.merchantName}
+                                    />
+                                    <Text style={styles.editLabel}>Keterangan</Text>
+                                    <TextInput
+                                        accessibilityLabel="Keterangan transaksi"
+                                        maxLength={500}
+                                        multiline
+                                        onChangeText={(value) => updateEditValue("notes", value)}
+                                        placeholderTextColor="#91A098"
+                                        style={[styles.editInput, styles.editNotes]}
+                                        textAlignVertical="top"
+                                        value={editValues.notes}
+                                    />
+                                    <Text style={styles.editLabel}>
+                                        Tanggal (YYYY-MM-DD)
+                                    </Text>
+                                    <TextInput
+                                        accessibilityLabel="Tanggal transaksi"
+                                        autoCapitalize="none"
+                                        onChangeText={(value) => updateEditValue("transactionDate", value)}
+                                        placeholderTextColor="#91A098"
+                                        style={styles.editInput}
+                                        value={editValues.transactionDate}
+                                    />
+                                    <Text style={styles.editLabel}>Kategori</Text>
+                                    <View style={styles.editCategories}>
+                                        <Pressable
+                                            accessibilityRole="button"
+                                            accessibilityState={{ selected: !editValues.categoryId }}
+                                            onPress={() => updateEditValue("categoryId", "")}
+                                            style={[
+                                                styles.editCategory,
+                                                !editValues.categoryId && styles.editCategorySelected
+                                            ]}
+                                        >
+                                            <Text style={styles.editCategoryText}>
+                                                Tanpa kategori
+                                            </Text>
+                                        </Pressable>
+                                        {editCategories.map((category) => (
+                                            <Pressable
+                                                key={category.category_id}
+                                                accessibilityRole="button"
+                                                accessibilityState={{
+                                                    selected: editValues.categoryId
+                                                        === String(category.category_id)
+                                                }}
+                                                onPress={() => updateEditValue(
+                                                    "categoryId",
+                                                    String(category.category_id)
+                                                )}
+                                                style={[
+                                                    styles.editCategory,
+                                                    editValues.categoryId
+                                                        === String(category.category_id)
+                                                        && styles.editCategorySelected
+                                                ]}
+                                            >
+                                                <Text style={styles.editCategoryText}>
+                                                    {category.name}
+                                                </Text>
+                                            </Pressable>
+                                        ))}
+                                    </View>
+                                    {!!editError && (
+                                        <Text accessibilityRole="alert" style={styles.error}>
+                                            {editError}
+                                        </Text>
+                                    )}
+                                    <View style={styles.editActions}>
+                                        <Pressable
+                                            accessibilityRole="button"
+                                            disabled={editSaving}
+                                            onPress={closeEdit}
+                                            style={[styles.editCancel, editSaving && styles.editDisabled]}
+                                        >
+                                            <Text style={styles.editCancelText}>Batal</Text>
+                                        </Pressable>
+                                        <Pressable
+                                            accessibilityRole="button"
+                                            disabled={editSaving}
+                                            onPress={saveEdit}
+                                            style={[styles.editSave, editSaving && styles.editDisabled]}
+                                        >
+                                            {editSaving
+                                                ? (
+                                                    <ActivityIndicator size="small" color="#FFFFFF" />
+                                                )
+                                                : <Text style={styles.editSaveText}>
+                                                    Simpan koreksi
+                                                </Text>}
+                                        </Pressable>
+                                    </View>
+                                </ScrollView>
+                            )}
+                        {!editLoading && !editValues && !!editError && (
+                            <View style={styles.receiptErrorContainer}>
+                                <Text accessibilityRole="alert" style={styles.error}>
+                                    {editError}
+                                </Text>
+                                <Pressable
+                                    accessibilityRole="button"
+                                    onPress={() => editedTransaction && openEdit(editedTransaction)}
+                                    style={styles.retry}
+                                >
+                                    <Text style={styles.retryText}>Coba lagi</Text>
+                                </Pressable>
+                            </View>
+                        )}
                     </View>
                 </View>
             </Modal>
@@ -333,4 +619,86 @@ const styles = StyleSheet.create({
     receiptImage: { width: "100%", height: "100%" },
     receiptLoader: { position: "absolute", zIndex: 1 },
     receiptErrorContainer: { alignItems: "center", padding: 18 },
+    cardActions: { flexDirection: "row", alignItems: "center", gap: 7 },
+    editButton: {
+        backgroundColor: "#EEF2EF",
+        borderRadius: 8,
+        paddingHorizontal: 11,
+        paddingVertical: 7
+    },
+    editButtonText: { color: "#33443B", fontSize: 12, fontWeight: "700" },
+    editBackdrop: {
+        flex: 1,
+        justifyContent: "center",
+        backgroundColor: "rgba(10, 20, 15, 0.72)",
+        padding: 18
+    },
+    editModal: {
+        width: "100%",
+        maxHeight: "88%",
+        maxWidth: 560,
+        alignSelf: "center",
+        backgroundColor: "#FFFFFF",
+        borderRadius: 16,
+        padding: 16
+    },
+    editHeader: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 12,
+        marginBottom: 8
+    },
+    editHeading: { flex: 1 },
+    editTitle: { color: "#14251D", fontSize: 17, fontWeight: "800" },
+    editSubtitle: { color: "#68776F", fontSize: 12, marginTop: 4 },
+    editForm: { paddingBottom: 8 },
+    editType: { color: "#33443B", fontSize: 12, fontWeight: "700", marginTop: 8 },
+    editLabel: {
+        color: "#33443B",
+        fontSize: 12,
+        fontWeight: "600",
+        marginTop: 12,
+        marginBottom: 6
+    },
+    editInput: {
+        minHeight: 44,
+        borderColor: "#DCE6E0",
+        borderWidth: 1,
+        borderRadius: 9,
+        paddingHorizontal: 12,
+        color: "#14251D",
+        fontSize: 14
+    },
+    editNotes: { minHeight: 78, paddingTop: 10 },
+    editCategories: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
+    editCategory: {
+        borderRadius: 20,
+        borderWidth: 1,
+        borderColor: "#DCE6E0",
+        paddingHorizontal: 11,
+        paddingVertical: 8
+    },
+    editCategorySelected: { backgroundColor: "#E6F4ED", borderColor: "#0D6B50" },
+    editCategoryText: { color: "#33443B", fontSize: 12 },
+    editActions: { flexDirection: "row", gap: 9, marginTop: 16 },
+    editCancel: {
+        flex: 1,
+        minHeight: 46,
+        borderRadius: 10,
+        backgroundColor: "#EEF2EF",
+        alignItems: "center",
+        justifyContent: "center"
+    },
+    editCancelText: { color: "#33443B", fontSize: 13, fontWeight: "700" },
+    editSave: {
+        flex: 1.4,
+        minHeight: 46,
+        borderRadius: 10,
+        backgroundColor: "#0D6B50",
+        alignItems: "center",
+        justifyContent: "center"
+    },
+    editSaveText: { color: "#FFFFFF", fontSize: 13, fontWeight: "700" },
+    editDisabled: { opacity: 0.65 },
 });

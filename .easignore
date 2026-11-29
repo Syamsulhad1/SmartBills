@@ -1,0 +1,15 @@
+progres_uts/
+.git
+**/node_modules/
+**/.expo/
+**/dist/
+**/android/
+**/ios/
+**/release/
+**/*.apk
+**/*.aab
+**/*.mp4
+**/*.mov
+**/.env
+**/.env.*
+**/eas-build.log

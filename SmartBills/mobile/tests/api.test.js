@@ -321,6 +321,63 @@ test("transactions loads the authenticated recent transaction list", async () =>
     assert.equal(result[0].transaction_id, 42);
 });
 
+test("transaction details load the editable transaction by id", async () => {
+    let request;
+    const api = createApi({
+        baseUrl: "http://localhost:5000/api",
+        fetchImpl: async (url, options) => {
+            request = { url, options };
+            return Response.json({
+                success: true,
+                data: {
+                    transaction_id: 42,
+                    type: "EXPENSE",
+                    amount: "70000.00",
+                    items: []
+                }
+            });
+        }
+    });
+
+    const result = await api.transactionDetails("jwt-token", 42);
+
+    assert.equal(request.url, "http://localhost:5000/api/transactions/42");
+    assert.equal(request.options.method, "GET");
+    assert.equal(request.options.headers.Authorization, "Bearer jwt-token");
+    assert.equal(result.amount, "70000.00");
+});
+
+test("transaction correction sends PUT with the edited values", async () => {
+    let request;
+    const transaction = {
+        type: "EXPENSE",
+        amount: "75000",
+        merchantName: "Bengkel",
+        notes: "Ganti oli",
+        transactionDate: "2026-11-28",
+        categoryId: 5,
+        items: []
+    };
+    const api = createApi({
+        baseUrl: "http://localhost:5000/api",
+        fetchImpl: async (url, options) => {
+            request = { url, options };
+            return Response.json({
+                success: true,
+                data: { transaction_id: 42, ...transaction }
+            });
+        }
+    });
+
+    const result = await api.updateTransaction("jwt-token", 42, transaction);
+
+    assert.equal(request.url, "http://localhost:5000/api/transactions/42");
+    assert.equal(request.options.method, "PUT");
+    assert.equal(request.options.headers.Authorization, "Bearer jwt-token");
+    assert.deepEqual(JSON.parse(request.options.body), transaction);
+    assert.equal(result.amount, "75000");
+});
+
 test("receipt image source uses the private endpoint and bearer token", () => {
     const api = createApi({ baseUrl: "http://localhost:5000/api" });
 
