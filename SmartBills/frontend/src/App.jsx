@@ -1089,7 +1089,13 @@ export default function App() {
                 setError(`Transaksi tersimpan, tetapi ringkasan gagal diperbarui: ${refreshError.message}`);
             }
         } catch (saveError) {
-            setError(saveError.message);
+            if (saveError.code === "INSUFFICIENT_BALANCE") {
+                setError(pending.form.type === "EXPENSE"
+                    ? "Saldo tidak mencukupi untuk pengeluaran ini."
+                    : "Saldo tidak mencukupi untuk perubahan pemasukan ini.");
+            } else {
+                setError(saveError.message);
+            }
         } finally {
             transactionSubmitLockRef.current = false;
             setBusy(false);
@@ -1843,7 +1849,8 @@ export default function App() {
                     )}
 
                     {page === "account" && (
-                        dataStatus === "loading" ? (
+                        <>
+                        {dataStatus === "loading" ? (
                             <div className="account-grid" role="status" aria-label="Memuat informasi akun">
                                 <div className="content-card account-loading-card">
                                     <Skeleton className="account-loading-heading" />
@@ -1894,6 +1901,14 @@ export default function App() {
                                 )}
                             </div>
                         )
+                        }
+                        <div className="content-card account-session-card">
+                            <div className="card-heading"><div><h3>Sesi akun</h3><p>Keluar dari akun SmartBills di perangkat ini.</p></div></div>
+                            <button type="button" className="btn btn-outline-danger account-logout-button" onClick={logout}>
+                                <i className="bi bi-box-arrow-right" />Keluar
+                            </button>
+                        </div>
+                        </>
                     )}
                     </PageTransition>
                 </section>

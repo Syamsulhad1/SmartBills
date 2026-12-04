@@ -44,7 +44,7 @@ const errorMiddleware = (err, req, res, next) => {
     if (err.details) {
         details.errors = err.details;
     }
-    if (typeof err.code === "string" && /^(AI|OCR)_[A-Z_]+$/.test(err.code)) {
+    if (typeof err.code === "string" && /^(AI|OCR|INSUFFICIENT)_[A-Z_]+$/.test(err.code)) {
         details.code = err.code;
     }
     if (Number.isInteger(err.providerStatus)) {

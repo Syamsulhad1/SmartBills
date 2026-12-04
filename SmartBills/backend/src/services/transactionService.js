@@ -12,9 +12,12 @@ const {
     deleteItemsByTransactionId
 } = require("../models/transactionItemModel");
 
-const createError = (message, statusCode) => {
+const createError = (message, statusCode, code) => {
     const error = new Error(message);
     error.statusCode = statusCode;
+    if (code) {
+        error.code = code;
+    }
     return error;
 };
 
@@ -69,7 +72,11 @@ const updateBalance = async (client, userId, delta) => {
     `, [userId, centsToAmount(delta)]);
 
     if (!result.rows[0]) {
-        throw createError("Saldo tidak mencukupi untuk transaksi ini", 400);
+        throw createError(
+            "Saldo tidak mencukupi untuk transaksi ini.",
+            400,
+            "INSUFFICIENT_BALANCE"
+        );
     }
 
     return result.rows[0].current_balance;

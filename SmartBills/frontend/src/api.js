@@ -1,6 +1,24 @@
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL
     || "http://localhost:5000/api").replace(/\/$/, "");
 
+const ERROR_MESSAGES = {
+    INSUFFICIENT_BALANCE: "Saldo tidak mencukupi untuk transaksi ini."
+};
+
+// Backend versi lama masih mengirim pesan ini dalam bahasa Inggris.
+const LEGACY_ERROR_MESSAGES = {
+    "transaction would make current balance negative":
+        ERROR_MESSAGES.INSUFFICIENT_BALANCE
+};
+
+const localizeMessage = (code, message) => {
+    if (code && ERROR_MESSAGES[code]) {
+        return ERROR_MESSAGES[code];
+    }
+    const legacy = LEGACY_ERROR_MESSAGES[String(message || "").trim().toLowerCase()];
+    return legacy || message;
+};
+
 const request = async (path, { token, ...options } = {}) => {
     const headers = new Headers(options.headers || {});
     if (token) {
@@ -24,13 +42,14 @@ const request = async (path, { token, ...options } = {}) => {
                 .filter(Boolean)
                 .join(", ")
             : null;
+        const rawMessage = payload?.message || `Permintaan gagal (${response.status}).`;
+        let message = localizeMessage(payload?.code, rawMessage);
         const diagnostics = [
-            payload?.code,
+            message === rawMessage ? payload?.code : null,
             payload?.providerStatus
                 ? `Gemini ${payload.providerStatus}${payload.providerCode ? ` ${payload.providerCode}` : ""}`
                 : null
         ].filter(Boolean);
-        let message = payload?.message || `Permintaan gagal (${response.status}).`;
         if (diagnostics.length) {
             message += ` (${diagnostics.join("; ")})`;
         }
