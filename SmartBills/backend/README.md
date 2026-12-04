@@ -292,11 +292,20 @@ teks OCR mentah saja; gambar tidak disimpan oleh endpoint OCR.
 ### Parsing Teks Bukti Dengan Gemini
 
 Isi `AI_API_KEY` di `.env`; model default aplikasi adalah
-`gemini-3.5-flash-lite`, yang ditujukan untuk ekstraksi data berlatensi rendah.
+`gemini-flash-lite-latest`, yang ditujukan untuk ekstraksi data berlatensi rendah.
 Ubah `AI_MODEL` bila perlu menggunakan model lain yang tersedia untuk proyek
-Google AI Studio Anda. Request parsing dibatasi 30 detik dan respons dibatasi
-4096 token. Jangan pernah mengirim API key dari frontend. Endpoint terlindungi JWT:
+Google AI Studio Anda. Bila model tersebut membalas `503 UNAVAILABLE`, `429`,
+atau tidak tersedia (`404`), permintaan otomatis diulang ke model cadangan
+(`gemini-3.5-flash`, lalu `gemini-3.1-flash-lite`). Request parsing dibatasi 30
+detik dan respons dibatasi 4096 token. Jangan pernah mengirim API key dari
+frontend. Endpoint terlindungi JWT:
 
+- `POST /api/ai/parse-receipt` menerima `multipart/form-data` field `receipt`
+  berisi foto struk/nota (maksimal 5 MB). Foto diproses ringan (`sharp`:
+  auto-rotate, resize 2048 px, kontras) lalu dibaca langsung oleh model vision,
+  sehingga nota tulisan tangan tidak bergantung pada OCR teks. Respons berisi
+  `confidence` per kolom; kolom dengan keyakinan di bawah 0,4 dikosongkan
+  beserta warning `*_LOW_CONFIDENCE`, bukan seluruh draf dibuang.
 - `POST /api/ai/parse-transaction` menerima JSON `{"text":"..."}`.
 - Gunakan teks dari `POST /api/ai/ocr` sebagai masukan parser.
 - Teks OCR dikirim ke Google Gemini untuk menghasilkan jenis, nominal,

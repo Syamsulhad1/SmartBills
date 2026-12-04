@@ -1216,14 +1216,18 @@ export default function App() {
         setError("");
         setNotice("");
         setDraft(null);
-        setScanStatus("Membaca struk dengan OCR...");
+        setScanStatus("Membaca struk dari foto...");
         try {
-            const ocrResult = await api.recognizeReceipt(token, file);
-            if (!ocrResult.text?.trim()) {
-                throw new Error("Teks pada struk tidak terbaca. Coba foto yang lebih jelas.");
-            }
-            setScanStatus("Menyusun data transaksi...");
-            const parsedDraft = await api.parseTransaction(token, ocrResult.text);
+            // Foto dibaca langsung oleh model vision; OCR teks hanya fallback untuk backend lama.
+            const parsedDraft = await api.parseReceiptImage(token, file).catch(async (error) => {
+                if (error.status !== 404) throw error;
+                const ocrResult = await api.recognizeReceipt(token, file);
+                if (!ocrResult.text?.trim()) {
+                    throw new Error("Teks pada struk tidak terbaca. Coba foto yang lebih jelas.");
+                }
+                setScanStatus("Menyusun data transaksi...");
+                return api.parseTransaction(token, ocrResult.text);
+            });
             applyDraftValues(parsedDraft, file);
         } catch (scanError) {
             if (scanError.code === "NOT_A_RECEIPT") {

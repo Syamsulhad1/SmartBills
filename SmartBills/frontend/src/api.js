@@ -185,6 +185,15 @@ export const api = {
             body: formData
         });
     },
+    parseReceiptImage: (token, file) => {
+        const formData = new FormData();
+        formData.append("receipt", file);
+        return request("/ai/parse-receipt", {
+            token,
+            method: "POST",
+            body: formData
+        });
+    },
     receipt: async (token, id) => {
         const response = await fetch(
             `${API_BASE_URL}/transactions/${id}/receipt`,
