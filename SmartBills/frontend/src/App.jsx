@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { api } from "./api.js";
+import { api, NOT_A_RECEIPT_MESSAGE } from "./api.js";
 import { EmptyState, PageTransition, Skeleton, StatCard, Toast as ToastNotification } from "./components/ui/index.jsx";
 import { Modal } from "./components/ui/index.jsx";
 import { useDebouncedValue } from "./hooks/useDebouncedValue.js";
@@ -1145,6 +1145,12 @@ export default function App() {
 
     const applyDraftValues = (parsedDraft, attachedReceipt) => {
         const value = parsedDraft.transaction;
+        if (!value.amount && !value.merchantName && !value.transactionDate) {
+            setDraft(null);
+            setReceiptFile(null);
+            setError(NOT_A_RECEIPT_MESSAGE);
+            return;
+        }
         setDraft(parsedDraft);
         setForm({
             type: value.type || "EXPENSE",
@@ -1185,7 +1191,15 @@ export default function App() {
             const parsedDraft = await api.parseTransaction(token, ocrResult.text);
             applyDraftValues(parsedDraft, file);
         } catch (scanError) {
-            setError(scanError.message);
+            if (scanError.code === "NOT_A_RECEIPT") {
+                setOcrFile(null);
+                setReceiptFile(null);
+                setDraft(null);
+                setNotice("");
+                setError(NOT_A_RECEIPT_MESSAGE);
+            } else {
+                setError(scanError.message);
+            }
         } finally {
             setScanStatus("");
             setBusy(false);

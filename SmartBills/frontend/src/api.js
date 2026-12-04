@@ -1,8 +1,15 @@
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL
     || "http://localhost:5000/api").replace(/\/$/, "");
 
+export const NOT_A_RECEIPT_MESSAGE = "Gambar yang diunggah bukan bukti transaksi yang valid. Silakan unggah foto struk atau bukti pembayaran.";
+
 const ERROR_MESSAGES = {
-    INSUFFICIENT_BALANCE: "Saldo tidak mencukupi untuk transaksi ini."
+    INSUFFICIENT_BALANCE: "Saldo tidak mencukupi untuk transaksi ini.",
+    NOT_A_RECEIPT: NOT_A_RECEIPT_MESSAGE,
+    AI_UNAVAILABLE: "Layanan AI sedang tidak tersedia. Silakan coba lagi beberapa saat.",
+    AI_RATE_LIMITED: "Layanan AI sedang sibuk. Silakan coba lagi beberapa saat.",
+    AI_TIMEOUT: "Layanan AI terlalu lama merespons. Silakan coba lagi.",
+    AI_PROVIDER_REQUEST_FAILED: "Tidak dapat terhubung ke layanan AI. Silakan coba lagi."
 };
 
 // Backend versi lama masih mengirim pesan ini dalam bahasa Inggris.
@@ -44,12 +51,14 @@ const request = async (path, { token, ...options } = {}) => {
             : null;
         const rawMessage = payload?.message || `Permintaan gagal (${response.status}).`;
         let message = localizeMessage(payload?.code, rawMessage);
-        const diagnostics = [
-            message === rawMessage ? payload?.code : null,
-            payload?.providerStatus
-                ? `Gemini ${payload.providerStatus}${payload.providerCode ? ` ${payload.providerCode}` : ""}`
-                : null
-        ].filter(Boolean);
+        const diagnostics = message === rawMessage
+            ? [
+                payload?.code,
+                payload?.providerStatus
+                    ? `Gemini ${payload.providerStatus}${payload.providerCode ? ` ${payload.providerCode}` : ""}`
+                    : null
+            ].filter(Boolean)
+            : [];
         if (diagnostics.length) {
             message += ` (${diagnostics.join("; ")})`;
         }

@@ -1,6 +1,17 @@
 const logger = require("../utils/logger");
 const { failure } = require("../utils/response");
 
+// Pesan dari kode ini sudah ditulis untuk pengguna (layanan pihak ketiga sedang gangguan).
+const PUBLIC_ERROR_CODES = new Set([
+    "AI_UNAVAILABLE",
+    "AI_RATE_LIMITED",
+    "AI_TIMEOUT",
+    "AI_PROVIDER_REQUEST_FAILED",
+    "OCR_TIMEOUT",
+    "OCR_SERVICE_BUSY",
+    "OCR_SERVICE_REQUEST_FAILED"
+]);
+
 const errorMiddleware = (err, req, res, next) => {
     if (res.headersSent) {
         return next(err);
@@ -36,15 +47,17 @@ const errorMiddleware = (err, req, res, next) => {
         logger.warn("Request rejected", logContext);
     }
 
-    const message = statusCode >= 500
-        ? "Terjadi kesalahan pada server"
-        : err.message || "Permintaan gagal";
+    const canExposeMessage = statusCode < 500
+        || (typeof err.code === "string" && PUBLIC_ERROR_CODES.has(err.code));
+    const message = canExposeMessage
+        ? err.message || "Permintaan gagal"
+        : "Terjadi kesalahan pada server";
 
     const details = {};
     if (err.details) {
         details.errors = err.details;
     }
-    if (typeof err.code === "string" && /^(AI|OCR|INSUFFICIENT)_[A-Z_]+$/.test(err.code)) {
+    if (typeof err.code === "string" && /^(?:NOT_A_RECEIPT|(?:AI|OCR|INSUFFICIENT)_[A-Z_]+)$/.test(err.code)) {
         details.code = err.code;
     }
     if (Number.isInteger(err.providerStatus)) {

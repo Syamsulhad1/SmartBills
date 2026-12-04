@@ -121,3 +121,33 @@ test("AI provider errors expose only bounded diagnostic codes", () => {
         console.error = originalError;
     }
 });
+
+test("provider outage messages are user-facing while remaining details stay internal", () => {
+    const res = createResponse();
+    const originalWarn = console.warn;
+    console.warn = () => {};
+
+    try {
+        const error = new Error(
+            "Layanan AI Gemini sedang tidak tersedia. Silakan coba lagi beberapa saat."
+        );
+        error.statusCode = 503;
+        error.code = "AI_UNAVAILABLE";
+        error.providerStatus = 503;
+        error.providerCode = "UNAVAILABLE";
+
+        errorMiddleware(
+            error,
+            { method: "POST", path: "/api/ai/parse-transaction" },
+            res,
+            () => {}
+        );
+
+        assert.equal(res.statusCode, 503);
+        assert.equal(res.body.message, error.message);
+        assert.equal(res.body.code, "AI_UNAVAILABLE");
+        assert.equal(res.body.providerStatus, 503);
+    } finally {
+        console.warn = originalWarn;
+    }
+});

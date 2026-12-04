@@ -1252,6 +1252,9 @@ const openApiSpec = {
                     401: {
                         description: "Authentication required"
                     },
+                    422: {
+                        description: "OCR text does not look like a transaction receipt (code NOT_A_RECEIPT)"
+                    },
                     502: {
                         description: "Gemini provider request failed"
                     },

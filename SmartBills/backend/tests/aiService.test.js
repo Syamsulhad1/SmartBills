@@ -10,6 +10,7 @@ const categories = [
 
 const result = {
     type: "EXPENSE",
+    isReceipt: true,
     amount: "21500",
     merchantName: "PLN",
     transactionDate: "2026-10-17",
@@ -47,6 +48,7 @@ test("parses Gemini structured output into an unpersisted review draft", async (
     assert.match(request.options.body, /GRAND TOTAL, TOTAL BAYAR/);
     assert.match(request.options.body, /Toleransi salah baca OCR/);
     assert.match(request.options.body, /Tentukan EXPENSE untuk bukti pembelian/);
+    assert.match(request.options.body, /Tentukan isReceipt: true hanya jika teks OCR/);
     assert.match(request.options.body, /bukti pembayaran layanan dan pendidikan/);
     assert.equal(draft.status, "ready_for_review");
     assert.equal(draft.transaction.amount, "21500.00");
@@ -114,8 +116,8 @@ test("normalizes Indonesian rupiah formatting and category capitalization", asyn
     assert.deepEqual(draft.warnings, []);
 });
 
-test("does not guess missing values and warns for invalid items", async () => {
-    const draft = await parseReceiptText("PLN", categories, {
+test("warns instead of guessing when a receipt is only partially readable", async () => {
+    const draft = await parseReceiptText("PLN TOTAL Rp21.500", categories, {
         apiKey: "test-api-key",
         fetchImpl: async () => response(200, {
             candidates: [{
@@ -143,13 +145,12 @@ test("does not guess missing values and warns for invalid items", async () => {
 
     assert.equal(draft.status, "needs_review");
     assert.equal(draft.transaction.type, null);
-    assert.equal(draft.transaction.amount, null);
+    assert.equal(draft.transaction.amount, "21500.00");
     assert.equal(draft.transaction.items.length, 0);
     assert.deepEqual(
         draft.warnings.map(({ code }) => code),
         [
             "TRANSACTION_TYPE_UNCLEAR",
-            "AMOUNT_MISSING_OR_INVALID",
             "CATEGORY_MISSING",
             "DATE_MISSING",
             "MERCHANT_MISSING",
@@ -206,6 +207,88 @@ test("maps provider quota errors without exposing the provider message", async (
             assert.equal(error.providerStatus, 429);
             assert.equal(error.providerCode, "RESOURCE_EXHAUSTED");
             assert.equal(error.message.includes("private provider"), false);
+            return true;
+        }
+    );
+});
+
+test("rejects a draft the AI classifies as not a receipt", async () => {
+    await assert.rejects(
+        parseReceiptText("DAUN\nFOTO TANAMAN", categories, {
+            apiKey: "test-api-key",
+            fetchImpl: async () => response(200, {
+                candidates: [{
+                    content: {
+                        parts: [{
+                            text: JSON.stringify({
+                                isReceipt: false,
+                                type: "UNKNOWN",
+                                amount: "",
+                                merchantName: "",
+                                transactionDate: "",
+                                categoryName: "",
+                                items: []
+                            })
+                        }]
+                    }
+                }]
+            })
+        }),
+        {
+            statusCode: 422,
+            code: "NOT_A_RECEIPT",
+            message: "Gambar yang diunggah bukan bukti transaksi yang valid. Silakan unggah foto struk atau bukti pembayaran."
+        }
+    );
+});
+
+test("rejects OCR text without amount, date, or merchant signals", async () => {
+    await assert.rejects(
+        parseReceiptText("daun hijau", categories, {
+            apiKey: "test-api-key",
+            fetchImpl: async () => response(200, {
+                candidates: [{
+                    content: {
+                        parts: [{
+                            text: JSON.stringify({
+                                isReceipt: true,
+                                type: "UNKNOWN",
+                                amount: "",
+                                merchantName: "",
+                                transactionDate: "",
+                                categoryName: "",
+                                items: []
+                            })
+                        }]
+                    }
+                }]
+            })
+        }),
+        { statusCode: 422, code: "NOT_A_RECEIPT" }
+    );
+});
+
+test("maps provider outage responses to a friendly retry message", async () => {
+    await assert.rejects(
+        parseReceiptText("PLN TOTAL Rp21.500", categories, {
+            apiKey: "test-api-key",
+            fetchImpl: async () => response(503, {
+                error: {
+                    status: "UNAVAILABLE",
+                    message: "internal provider detail"
+                }
+            })
+        }),
+        (error) => {
+            assert.equal(error.statusCode, 503);
+            assert.equal(error.code, "AI_UNAVAILABLE");
+            assert.equal(
+                error.message,
+                "Layanan AI Gemini sedang tidak tersedia. Silakan coba lagi beberapa saat."
+            );
+            assert.equal(error.providerStatus, 503);
+            assert.equal(error.providerCode, "UNAVAILABLE");
+            assert.equal(error.message.includes("internal provider detail"), false);
             return true;
         }
     );
