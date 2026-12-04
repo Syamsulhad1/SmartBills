@@ -1,7 +1,16 @@
 
 const parseAmount = (value, fieldName, { required = true } = {}) => {
-    if ((value === undefined || value === null || value === "") && !required) {
-        return null;
+    const isEmpty = value === undefined
+        || value === null
+        || (typeof value === "string" && value.trim() === "");
+
+    if (isEmpty) {
+        if (!required) {
+            return null;
+        }
+        const error = new Error(`${fieldName} wajib diisi`);
+        error.statusCode = 400;
+        throw error;
     }
 
     if (
@@ -9,7 +18,7 @@ const parseAmount = (value, fieldName, { required = true } = {}) => {
         || !/^\d{1,13}(?:\.\d{1,2})?$/.test(String(value))
     ) {
         const error = new Error(
-            `${fieldName} harus berupa nominal positif dengan maksimal 2 angka desimal`
+            `${fieldName} harus berupa angka positif dengan maksimal 2 angka desimal`
         );
         error.statusCode = 400;
         throw error;
@@ -18,7 +27,7 @@ const parseAmount = (value, fieldName, { required = true } = {}) => {
     const amount = Number(value);
 
     if (!Number.isFinite(amount) || (required && amount <= 0)) {
-        const error = new Error(`${fieldName} harus berupa nominal positif`);
+        const error = new Error(`${fieldName} harus berupa angka lebih dari 0`);
         error.statusCode = 400;
         throw error;
     }
@@ -114,7 +123,7 @@ const validateCreateTransaction = (body, expectedType = null) => {
         throw error;
     }
 
-    const amount = parseAmount(body.amount, "amount");
+    const amount = parseAmount(body.amount, "Nominal");
     const categoryValue = body.categoryId ?? body.category_id;
 
     const categoryId =

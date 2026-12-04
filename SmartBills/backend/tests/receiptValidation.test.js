@@ -69,6 +69,29 @@ test("validates transaction fields and calculates item totals", () => {
     );
 });
 
+test("rejects empty or non-positive amounts with a client error", () => {
+    assert.throws(
+        () => validateCreateTransaction({ type: "EXPENSE", amount: "" }),
+        { statusCode: 400, message: "Nominal wajib diisi" }
+    );
+    assert.throws(
+        () => validateCreateTransaction({ type: "INCOME" }),
+        { statusCode: 400, message: "Nominal wajib diisi" }
+    );
+    assert.throws(
+        () => validateCreateTransaction({ type: "EXPENSE", amount: "0" }),
+        { statusCode: 400 }
+    );
+    assert.throws(
+        () => validateCreateTransaction({ type: "EXPENSE", amount: "-500" }),
+        { statusCode: 400 }
+    );
+    assert.throws(
+        () => validateCreateTransaction({ type: "EXPENSE", amount: "abc" }),
+        { statusCode: 400 }
+    );
+});
+
 test("validates gallery pagination bounds", () => {
     assert.deepEqual(parsePagination({ limit: "20", offset: "5" }), {
         limit: 20,

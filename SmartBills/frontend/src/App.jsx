@@ -611,8 +611,10 @@ function TransactionForm({
     isEditing
 }) {
     const [amountFocused, setAmountFocused] = useState(false);
+    const [amountError, setAmountError] = useState("");
     const [receiptError, setReceiptError] = useState("");
     const [receiptPreview, setReceiptPreview] = useState("");
+    const amountInputRef = useRef(null);
     const fileInputRef = useRef(null);
     const eligibleCategories = categories.filter((category) => category.type === form.type);
     const updateItem = (itemKey, key, value) => setItems((currentItems) => currentItems.map((item) =>
@@ -649,8 +651,25 @@ function TransactionForm({
         setReceiptFile(file);
     };
 
+    // Nominal divalidasi sebelum pratinjau supaya tidak ada request yang dikirim.
+    const handleSubmit = (event) => {
+        const amount = Number(form.amount);
+        if (
+            !String(form.amount ?? "").trim()
+            || !Number.isFinite(amount)
+            || amount <= 0
+        ) {
+            event.preventDefault();
+            setAmountError("Nominal wajib diisi dan harus lebih dari 0.");
+            amountInputRef.current?.focus();
+            return;
+        }
+        setAmountError("");
+        onSubmit(event);
+    };
+
     return (
-        <form onSubmit={onSubmit} className="form-grid">
+        <form onSubmit={handleSubmit} className="form-grid" noValidate>
             <div className="form-label">
                 Jenis transaksi
                 <div className="form-control transaction-type-fixed" aria-label={`Jenis transaksi: ${form.type === "INCOME" ? "Pemasukan" : "Pengeluaran"}`}>
@@ -661,17 +680,23 @@ function TransactionForm({
             <label className="form-label">
                 Nominal (Rp)
                 <input
+                    ref={amountInputRef}
                     className="form-control"
                     required
                     type="text"
                     inputMode="decimal"
-                    aria-describedby="transaction-amount-hint"
+                    aria-invalid={amountError ? "true" : undefined}
+                    aria-describedby={amountError ? "transaction-amount-error" : "transaction-amount-hint"}
                     value={amountFocused ? form.amount : formatAmountInput(form.amount)}
                     onFocus={() => setAmountFocused(true)}
                     onBlur={() => setAmountFocused(false)}
-                    onChange={(event) => setForm({ ...form, amount: event.target.value.replace(/[^\d.]/g, "").replace(/^(\d*\.?\d{0,2}).*$/, "$1") })}
+                    onChange={(event) => {
+                        setAmountError("");
+                        setForm({ ...form, amount: event.target.value.replace(/[^\d.]/g, "").replace(/^(\d*\.?\d{0,2}).*$/, "$1") });
+                    }}
                 />
                 <small id="transaction-amount-hint" className="form-hint">Gunakan angka; pemisah ribuan ditampilkan otomatis.</small>
+                {amountError && <span id="transaction-amount-error" className="form-error" role="alert">{amountError}</span>}
             </label>
             <label className="form-label">
                 Kategori
@@ -1031,6 +1056,16 @@ export default function App() {
     const confirmSaveTransaction = async () => {
         if (!transactionConfirmation || transactionSubmitLockRef.current) return;
         const pending = transactionConfirmation;
+        const pendingAmount = Number(pending.form.amount);
+        if (
+            !String(pending.form.amount ?? "").trim()
+            || !Number.isFinite(pendingAmount)
+            || pendingAmount <= 0
+        ) {
+            setTransactionConfirmation(null);
+            setError("Nominal wajib diisi dan harus lebih dari 0.");
+            return;
+        }
         transactionSubmitLockRef.current = true;
         setTransactionConfirmation(null);
         setBusy(true);

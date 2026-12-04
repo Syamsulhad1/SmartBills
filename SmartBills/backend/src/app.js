@@ -88,6 +88,14 @@ app.use("/api/news", newsRoutes);
 
 
 // ==============================
+// API Fallback
+// ==============================
+
+// Endpoint API yang tidak dikenal tetap dijawab JSON, bukan halaman HTML bawaan Express.
+app.use("/api", (req, res) => failure(res, "Endpoint API tidak ditemukan", 404));
+
+
+// ==============================
 // Error Handler
 // ==============================
 

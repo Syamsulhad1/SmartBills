@@ -26,6 +26,26 @@ const localizeMessage = (code, message) => {
     return legacy || message;
 };
 
+const NETWORK_ERROR_MESSAGE = "Tidak dapat terhubung ke server. Periksa koneksi Anda lalu coba lagi.";
+const GENERIC_ERROR_MESSAGE = "Terjadi kesalahan. Silakan coba lagi.";
+
+// Server bisa membalas halaman HTML (halaman error hosting atau fallback SPA),
+// jadi isi respons dibaca sebagai teks dulu dan baru dicoba di-parse sebagai JSON.
+const readResponseBody = async (response) => {
+    if (response.status === 204) {
+        return { payload: null, isJson: false, raw: "" };
+    }
+    const raw = await response.text().catch(() => "");
+    if (!raw.trim()) {
+        return { payload: null, isJson: false, raw };
+    }
+    try {
+        return { payload: JSON.parse(raw), isJson: true, raw };
+    } catch {
+        return { payload: null, isJson: false, raw };
+    }
+};
+
 const request = async (path, { token, ...options } = {}) => {
     const headers = new Headers(options.headers || {});
     if (token) {
@@ -35,13 +55,34 @@ const request = async (path, { token, ...options } = {}) => {
         headers.set("Content-Type", "application/json");
     }
 
-    const response = await fetch(`${API_BASE_URL}${path}`, {
-        ...options,
-        headers
-    });
-    const payload = response.status === 204 ? null : await response.json();
+    let response;
+    try {
+        response = await fetch(`${API_BASE_URL}${path}`, {
+            ...options,
+            headers
+        });
+    } catch {
+        const error = new Error(NETWORK_ERROR_MESSAGE);
+        error.code = "NETWORK_ERROR";
+        throw error;
+    }
 
-    if (!response.ok || payload?.success === false) {
+    const { payload, isJson, raw } = await readResponseBody(response);
+    const hasJsonBody = isJson && payload !== null;
+    const failed = !response.ok
+        || payload?.success === false
+        || (response.status !== 204 && !hasJsonBody);
+
+    if (failed) {
+        if (!hasJsonBody) {
+            console.warn("Respons server tidak dapat dibaca sebagai JSON.", {
+                status: response.status,
+                path,
+                contentType: response.headers.get("content-type"),
+                body: raw.slice(0, 200)
+            });
+        }
+
         const validation = payload?.errors;
         const validationMessage = Array.isArray(validation)
             ? validation
@@ -49,7 +90,10 @@ const request = async (path, { token, ...options } = {}) => {
                 .filter(Boolean)
                 .join(", ")
             : null;
-        const rawMessage = payload?.message || `Permintaan gagal (${response.status}).`;
+        const rawMessage = payload?.message
+            || (hasJsonBody
+                ? `Permintaan gagal (${response.status}).`
+                : GENERIC_ERROR_MESSAGE);
         let message = localizeMessage(payload?.code, rawMessage);
         const diagnostics = message === rawMessage
             ? [
